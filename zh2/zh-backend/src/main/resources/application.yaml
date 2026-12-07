@@ -1,0 +1,19 @@
+spring:
+  application:
+    name: zh
+  datasource:
+    driver-class-name: org.postgresql.Driver
+    url: jdbc:postgresql://localhost:5435/course_db
+    username: course_manager
+    password: Secret12345678.
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: none
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+        boot:
+          allow_jdbc_metadata_access: false
+server:
+  port: 8082

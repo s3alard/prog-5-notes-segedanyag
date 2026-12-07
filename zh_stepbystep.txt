@@ -1,0 +1,590 @@
+
+
+2. IntelliJ: File > Open > zh-backend.
+3.  File > Project Structure > Project > SDK = 21.
+4. Docker Desktop
+5. Lombok: Settings > Build, Execution, Deployment > Compiler > Annotation Processors > Enable annotation processing
+
+-------------------------------------------------
+ Docker compose
+
+Fájl: zh-backend/develop/docker-compose.yml
+
+1. A name: yt0q8l
+2. A postgres service environment blokk
+3. port 5435:5432 bal külső(gép), a jobb  belső(a konténer)
+
+pl:
+
+name: zh-backend-yt0q8l
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: course_manager
+      POSTGRES_PASSWORD: Secret12345678.
+    ports:
+      - "5435:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./init-db.sql:/docker-entrypoint-initdb.d/init-db.sql:ro
+
+volumes:
+  pgdata:
+
+Terminál shortcut: Alt+F12
+"cd .." (1 mappával fel)
+"cd idemappaneve" (bele mappaba)
+
+altalaban:
+
+cd develop   
+
+docker compose up
+
+adatbazis reset: docker compose down -v
+
+Adatbázis ellenőrzés IntelliJ
+
+Jobb oldali sáv: Database > + > Data Source > PostgreSQL
+Host: localhost, Port: 5435, User: course_manager, Password: Secret12345678., Database: course_db.
+Test Connection 
+
+
+-----------------------------------------
+
+pom.xml kiegészítés
+
+ zh-backend/pom.xml. <dependencies> blokk,  springdoc dependency alá:
+
+<dependency>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-data-jpa</artifactId>
+</dependency>
+<dependency>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-validation</artifactId>
+</dependency>
+<dependency>
+    <groupId>org.modelmapper</groupId>
+    <artifactId>modelmapper</artifactId>
+    <version>3.2.4</version>
+</dependency>
+<dependency>
+    <groupId>org.projectlombok</groupId>
+    <artifactId>lombok</artifactId>
+    <optional>true</optional>
+</dependency>
+
+A spring-boot-maven-plugin  kizárás, 
+
+<plugin>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-maven-plugin</artifactId>
+    <configuration>
+        <excludes>
+            <exclude>
+                <groupId>org.projectlombok</groupId>
+                <artifactId>lombok</artifactId>
+            </exclude>
+        </excludes>
+    </configuration>
+</plugin>
+
+Maven > Reload All Maven Projects
+
+-------------------------------------------------------------
+
+application.yaml
+
+src/main/resources/application.yaml
+
+spring:
+  application:
+    name: zh
+  datasource:
+    driver-class-name: org.postgresql.Driver
+    url: jdbc:postgresql://localhost:5435/course_db
+    username: course_manager
+    password: Secret12345678.
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: none
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+        boot:
+          allow_jdbc_metadata_access: false
+server:
+  port: 8082
+
+
+---------------------------------------------------------
+
+Entitások
+
+src/main/java/hu/mik/pte/prog5/zh/entity
+
+
+
+importok: @Id, @Entity etc. jakarta.persistence-ből kell. (org.springframework.data.annotation.Id csakis Spring Data JDBC)
+
+
+
+Student.java
+
+@Entity
+@Table(name = "student")
+@Getter
+@Setter
+@NoArgsConstructor
+public class Student {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(nullable = false)
+    private String name;
+
+    @Column(nullable = false, unique = true)
+    private String email;
+}
+
+Course.java
+
+@Entity
+@Table(name = "course")
+@Getter
+@Setter
+@NoArgsConstructor
+public class Course {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(nullable = false)
+    private String name;
+
+    @Column(nullable = false)
+    private Boolean archived = false;
+
+    @ManyToMany
+    @JoinTable(
+            name = "course_student",
+            joinColumns = @JoinColumn(name = "course_id"),
+            inverseJoinColumns = @JoinColumn(name = "student_id"))
+    private Set<Student> students = new HashSet<>();
+}
+
+--------------------------------------
+
+DTO-k
+
+Mappa: dto.
+
+@Data
+@NoArgsConstructor
+@AllArgsConstructor
+
+(ez a 3 mind a 4 osztályra, getter setter megspórolás)
+
+
+SaveStudentDTO.java és StudentDTO.java (ugyanaz)
+
+@Data
+@NoArgsConstructor
+@AllArgsConstructor
+public class SaveStudentDTO {
+    private Long id;
+
+    @NotBlank(message = "A név megadása kötelező")
+    private String name;
+
+    @NotBlank(message = "Az email megadása kötelező")
+    @Email(message = "Az email cím formátuma érvénytelen")
+    private String email;
+}
+
+StudentDTO ^ugyanezt, csak név más
+
+SaveCourseDTO.java
+
+@Data
+@NoArgsConstructor
+@AllArgsConstructor
+public class SaveCourseDTO {
+    private Long id;
+
+    @NotBlank(message = "A név megadása kötelező")
+    private String name;
+}
+
+CourseDTO.java
+
+
+-------------------------------------------------------------
+
+Repository-k
+
+Mappa: repository. fontos h interface legyen, kell "extends"
+
+public interface StudentRepository extends JpaRepository<Student, Long> {
+}
+
+public interface CourseRepository extends JpaRepository<Course, Long> {
+
+    List<Course> findAllByArchivedFalse();							
+}
+
+
+---------------------------------------------------------------------
+
+Mapper konfiguráció
+
+Új package: config, benne MapperConfig.java:
+
+@Configuration
+public class MapperConfig {
+
+    @Bean
+    public ModelMapper modelMapper() {
+        ModelMapper mapper = new ModelMapper();
+        mapper.getConfiguration().setMatchingStrategy(MatchingStrategies.STRICT);
+        return mapper;
+    }
+}
+
+
+Import:
+
+ org.modelmapper.ModelMapper;
+org.modelmapper.convention.MatchingStrategies;
+org.springframework.context.annotation.*;
+
+-----------------------------------------------------------
+
+Kivétel
+
+Új package: exception, benne NotFoundException.java:
+
+@ResponseStatus(HttpStatus.NOT_FOUND)
+public class NotFoundException extends RuntimeException {
+
+    public NotFoundException(String message) {
+        super(message);
+    }
+}
+
+-------------------------------------------------------------------------------------
+
+Service-ek
+
+Mappa: service.  
+
+
+osztály fölé:
+@Service
+@RequiredArgsConstructor
+
+
+
+
+
+
+
+
+StudentService.java
+
+@Service
+@RequiredArgsConstructor
+public class StudentService {
+
+    private final StudentRepository studentRepository;
+    private final ModelMapper modelMapper;
+
+    @Transactional(readOnly = true)
+    public List<StudentDTO> listAllStudents() {
+        return studentRepository.findAll().stream()
+                .map(student -> modelMapper.map(student, StudentDTO.class))
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public StudentDTO loadStudent(Long id) {
+        return modelMapper.map(findStudent(id), StudentDTO.class);
+    }
+
+    @Transactional
+    public StudentDTO createStudent(SaveStudentDTO dto) {
+        Student student = modelMapper.map(dto, Student.class);
+        student.setId(null);
+        return modelMapper.map(studentRepository.save(student), StudentDTO.class);
+    }
+
+    @Transactional
+    public StudentDTO updateStudent(Long id, SaveStudentDTO dto) {
+        Student student = findStudent(id);
+        modelMapper.map(dto, student);
+        student.setId(id);
+        return modelMapper.map(studentRepository.save(student), StudentDTO.class);
+    }
+
+    @Transactional
+    public void deleteStudent(Long id) {
+        studentRepository.delete(findStudent(id));
+    }
+
+    private Student findStudent(Long id) {
+        return studentRepository.findById(id)
+                .orElseThrow(() -> new NotFoundException("A hallgató nem található: " + id));
+    }
+}
+
+
+CourseService.java (alap CRUD)
+
+@Service
+@RequiredArgsConstructor
+public class CourseService {
+
+    private final CourseRepository courseRepository;
+    private final StudentRepository studentRepository;
+    private final ModelMapper modelMapper;
+
+    @Transactional(readOnly = true)
+    public List<CourseDTO> listAllCourses() {
+        return courseRepository.findAllByArchivedFalse().stream()
+                .map(course -> modelMapper.map(course, CourseDTO.class))
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public CourseDTO loadCourse(Long id) {
+        return modelMapper.map(findCourse(id), CourseDTO.class);
+    }
+
+    @Transactional
+    public CourseDTO createCourse(SaveCourseDTO dto) {
+        Course course = modelMapper.map(dto, Course.class);
+        course.setId(null);
+        if (course.getArchived() == null) {
+            course.setArchived(false);
+        }
+        return modelMapper.map(courseRepository.save(course), CourseDTO.class);
+    }
+
+    @Transactional
+    public CourseDTO updateCourse(Long id, SaveCourseDTO dto) {
+        Course course = findCourse(id);
+        modelMapper.map(dto, course);
+        course.setId(id);
+        if (course.getArchived() == null) {
+            course.setArchived(false);
+        }
+        return modelMapper.map(courseRepository.save(course), CourseDTO.class);
+    }
+
+    @Transactional
+    public void deleteCourse(Long id) {
+        Course course = findCourse(id);
+        course.setArchived(true);
+        courseRepository.save(course);
+    }
+
+    private Course findCourse(Long id) {
+        return courseRepository.findById(id)
+                .orElseThrow(() -> new NotFoundException("A kurzus nem található: " + id));
+    }
+
+    private Student findStudent(Long id) {
+        return studentRepository.findById(id)
+                .orElseThrow(() -> new NotFoundException("A hallgató nem található: " + id));
+    }
+}
+
+
+
+5. feladat metódusai (CourseService-be, findCourse fölé)
+
+@Transactional(readOnly = true)
+public List<StudentDTO> listEnrolledStudents(Long courseId) {
+    return findCourse(courseId).getStudents().stream()
+            .map(student -> modelMapper.map(student, StudentDTO.class))
+            .toList();
+}
+
+@Transactional
+public void enrollStudent(Long studentId, Long courseId) {
+    Course course = findCourse(courseId);
+    Student student = findStudent(studentId);
+    course.getStudents().add(student);
+    courseRepository.save(course);
+}
+
+@Transactional
+public void dropStudent(Long studentId, Long courseId) {
+    Course course = findCourse(courseId);
+    Student student = findStudent(studentId);
+    course.getStudents().remove(student);
+    courseRepository.save(course);
+}
+
+
+-----------------------------------------------------------------------
+
+Controller-ek
+
+Mappa: controller.
+
+
+
+CourseController.java
+
+@CrossOrigin(origins = "http://localhost:4200")
+@RestController
+@RequestMapping("/api/courses")
+@RequiredArgsConstructor
+@Tag(name = "Kurzusok", description = "Kurzusok kezelése és a hallgatók kurzusokhoz rendelése")
+public class CourseController {
+
+    private final CourseService courseService;
+
+    @GetMapping
+    @Operation(summary = "Az összes nem archivált kurzus listázása")
+    public List<CourseDTO> listAllCourses() {
+        return courseService.listAllCourses();
+    }
+
+    @GetMapping("/{id}")
+    @Operation(summary = "Egy kurzus lekérdezése azonosító alapján")
+    public CourseDTO loadCourse(@PathVariable Long id) {
+        return courseService.loadCourse(id);
+    }
+
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    @Operation(summary = "Új kurzus létrehozása")
+    public CourseDTO createCourse(@Valid @RequestBody SaveCourseDTO dto) {
+        return courseService.createCourse(dto);
+    }
+
+    @PutMapping("/{id}")
+    @Operation(summary = "Meglévő kurzus módosítása")
+    public CourseDTO editCourse(@PathVariable Long id, @Valid @RequestBody SaveCourseDTO dto) {
+        return courseService.updateCourse(id, dto);
+    }
+
+    @DeleteMapping("/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "Kurzus archiválása (a rekord nem törlődik)")
+    public void deleteCourse(@PathVariable Long id) {
+        courseService.deleteCourse(id);
+    }
+
+    @GetMapping("/{courseId}/students")
+    @Operation(summary = "Egy kurzusra beiratkozott hallgatók listázása")
+    public List<StudentDTO> listEnrolledStudents(@PathVariable Long courseId) {
+        return courseService.listEnrolledStudents(courseId);
+    }
+
+    @PutMapping("/{courseId}/students/{studentId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "Hallgató beiratkoztatása a kurzusra")
+    public void enrollStudent(@PathVariable Long studentId, @PathVariable Long courseId) {
+        courseService.enrollStudent(studentId, courseId);
+    }
+
+    @DeleteMapping("/{courseId}/students/{studentId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "Hallgató leiratkoztatása a kurzusról")
+    public void dropStudent(@PathVariable Long studentId, @PathVariable Long courseId) {
+        courseService.dropStudent(studentId, courseId);
+    }
+}
+
+
+
+
+
+StudentController.java
+
+
+
+@CrossOrigin(origins = "http://localhost:4200")
+@RestController
+@RequestMapping("/api/students")
+@RequiredArgsConstructor
+@Tag(name = "Hallgatók", description = "Hallgatók kezelése")
+public class StudentController {
+
+    private final StudentService studentService;
+    private final ModelMapper modelMapper;
+
+    @GetMapping
+    @Operation(summary = "Az összes hallgató listázása")
+    public List<StudentDTO> listAllStudents() {
+        return studentService.listAllStudents();
+    }
+
+    @GetMapping("/{id}")
+    @Operation(summary = "Egy hallgató lekérdezése azonosító alapján")
+    public StudentDTO loadStudent(@PathVariable Long id) {
+        return studentService.loadStudent(id);
+    }
+
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    @Operation(summary = "Új hallgató létrehozása")
+    public StudentDTO createStudent(@Valid @RequestBody StudentDTO dto) {
+        return studentService.createStudent(modelMapper.map(dto, SaveStudentDTO.class));
+    }
+
+    @PutMapping("/{id}")
+    @Operation(summary = "Meglévő hallgató módosítása")
+    public StudentDTO editStudent(@PathVariable Long id, @Valid @RequestBody StudentDTO dto) {
+        return studentService.updateStudent(id, modelMapper.map(dto, SaveStudentDTO.class));
+    }
+
+    @DeleteMapping("/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(summary = "Hallgató törlése")
+    public void deleteStudent(@PathVariable Long id) {
+        studentService.deleteStudent(id);
+    }
+}
+
+------------------------------------------
+
+11. Futtatás és kipróbálás
+
+1. Ellenőrizd, hogy a docker compose fut (1. feladat).
+2. Nyisd meg a ZhApplication.java-t, kattints a zöld nyílra a main mellett > Run.
+3. A log végén Started ZhApplication jelenjen meg. Ha nem, olvasd el a piros hibát (lásd az alábbi hibalistát).
+4. Böngészőben: http://localhost:8082/swagger-ui.html - itt látod az összes endpoint-ot a leírásokkal (6. feladat), és ki is tudod próbálni őket (Try it out gomb).
+5. Gyors teszt: http://localhost:8082/api/courses - 2 kurzust kell látnod (a harmadik archivált, ezért nem jelenik meg).
+6. Próbáld ki:
+   - PUT /api/courses/1/students/1 - beiratkoztatás (204)
+   - GET /api/courses/1/students - benne van Teszt Teodor
+   - DELETE /api/courses/1/students/1 - leiratkoztatás
+   - POST /api/students üres névvel vagy rossz-email-lel - 400-at kell kapnod
+   - DELETE /api/courses/2 - utána a listából eltűnik, de az adatbázisban az archived true lett
+   - GET /api/courses/999 - 404
+
+
+
+ Dokumentáció + validáció 
+
+- Controller : @Tag(name = ..., description = ...)
+- Minden controller metóduson: @Operation(summary = "...")
+- DTO-kon: @NotBlank stringre, @Email emailre
+- Controller paraméter @Valid  before @RequestBody
+- A spring-boot-starter-validation dependency in pom.xml
+
+
+törölni:
+target mappa - zh-backend
+node_modules - zh-angular
+build - zh_flutter
